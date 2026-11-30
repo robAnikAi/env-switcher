@@ -150,6 +150,19 @@ class EnvironmentService : Service() {
             SessionBus.update {
                 it.copy(status = SessionState.Status.RUNNING, runtimeLabel = handle?.label ?: rt.kind.name)
             }
+            // Interactive console: UI lines go to the guest's stdin while it is alive.
+            SessionBus.bindInput { line ->
+                val stream = handle?.process?.outputStream
+                if (stream == null) {
+                    false
+                } else {
+                    runCatching {
+                        stream.write((line + "\n").toByteArray())
+                        stream.flush()
+                        true
+                    }.getOrDefault(false)
+                }
+            }
             updateNotification("${profile.name} running")
         } catch (e: RuntimeUnavailable) {
             fail(e.message ?: "runtime unavailable")
@@ -210,6 +223,7 @@ class EnvironmentService : Service() {
     }
 
     private fun finishService() {
+        SessionBus.bindInput(null)
         if (foregroundStarted) {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             foregroundStarted = false

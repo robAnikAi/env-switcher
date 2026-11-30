@@ -195,9 +195,20 @@ adb shell run-as dev.veux.envswitcher cat files/envs/alpine/.envswitcher-provisi
 2. **aapt2 разжимает `*.tar.gz`-ассеты** и убирает `.gz` (получался 9.1 МБ tar) — поэтому rootfs
    хранится как `.bin`, а контейнер определяется по magic `1f 8b` во время распаковки.
 
-Запуск: Launch → в консоли `[proot] …`, затем `NAME="Alpine Linux"`, `VERSION_ID=3.20.9`,
-`id` (fake-root `-0`), `uname -m` → `aarch64`. Выход — «назад»/кнопка/уведомление → возврат в
-менеджер, профиль снова Launchable.
+Запуск (0.3.0): у встроенного профиля `command` пустой, поэтому proot стартует `/bin/sh -i` и
+сессия **живёт**, пока её не остановят. Внизу экрана сессии — поле ввода: команда уходит в stdin
+гостя, вывод идёт в консоль. Проверка:
+
+```text
+$ cat /etc/os-release      → NAME="Alpine Linux", VERSION_ID=3.20.9
+$ id                       → uid=0(root) … (fake-root proot -0)
+$ uname -m                 → aarch64
+$ ls /                     → dev etc home lib media mnt opt proc root run sbin srv sys tmp usr var
+```
+
+Статус в шапке остаётся `RUNNING`; выход — «назад»/кнопка/уведомление → возврат в менеджер,
+профиль снова Launchable. Если задать в профиле `command`, он выполнится один раз и сессия
+завершится с кодом выхода (так работает AOSP-профиль).
 
 Что означает «без root здесь нет GPU»: proot-гость — это musl-arm64, а `libEGL_adreno.so`
 собран под bionic, поэтому `HOST_GLES` для `LINUX_ROOTFS` блокируется preflight'ом (см. §5).

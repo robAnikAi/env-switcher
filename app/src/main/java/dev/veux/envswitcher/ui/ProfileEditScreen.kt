@@ -168,7 +168,7 @@ fun ProfileEditScreen(
             OutlinedTextField(
                 value = command,
                 onValueChange = { command = it },
-                label = { Text("Guest command") },
+                label = { Text("Guest command (пусто = интерактивный shell)") },
                 modifier = Modifier.fillMaxWidth(),
                 textStyle = MaterialTheme.typography.bodySmall,
             )

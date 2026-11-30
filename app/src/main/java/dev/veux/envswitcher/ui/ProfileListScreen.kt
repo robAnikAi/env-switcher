@@ -26,6 +26,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,6 +40,7 @@ import dev.veux.envswitcher.SetupState
 import dev.veux.envswitcher.SetupStatus
 import dev.veux.envswitcher.core.HostFacts
 import dev.veux.envswitcher.core.InspectionReport
+import dev.veux.envswitcher.core.Level
 import dev.veux.envswitcher.data.EnvironmentProfile
 import dev.veux.envswitcher.service.SessionState
 
@@ -186,6 +191,7 @@ private fun ProfileCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    var showDetails by remember { mutableStateOf(false) }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(12.dp)) {
             Text(profile.name, style = MaterialTheme.typography.titleMedium)
@@ -242,6 +248,42 @@ private fun ProfileCard(
                 OutlinedButton(onClick = onEdit) { Text("Edit") }
                 Spacer(Modifier.width(8.dp))
                 OutlinedButton(onClick = onDelete) { Text("Delete") }
+            }
+
+            if (report != null && !report.canLaunch) {
+                TextButton(onClick = { showDetails = true }) { Text("Почему недоступно") }
+            }
+
+            if (showDetails && report != null) {
+                AlertDialog(
+                    onDismissRequest = { showDetails = false },
+                    confirmButton = {
+                        TextButton(onClick = { showDetails = false }) { Text("Понятно") }
+                    },
+                    title = { Text("Почему нельзя запустить") },
+                    text = {
+                        Column {
+                            report.checks.filter { it.level != Level.OK }.forEach { check ->
+                                Text(
+                                    "${check.level}: ${check.message}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (check.level == Level.BLOCKER) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                                Spacer(Modifier.height(6.dp))
+                            }
+                            Text(
+                                "Android-гость требует root (CAP_SYS_ADMIN): без него гостевой binderfs " +
+                                    "не смонтировать. Rootless-режим даёт Linux-окружение, но не Android.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary,
+                            )
+                        }
+                    },
+                )
             }
         }
     }

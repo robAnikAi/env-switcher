@@ -71,7 +71,13 @@ class ProotRuntime(private val appContext: Context) : EnvironmentRuntime {
             profile.binds.forEach { spec ->
                 add("-b"); add(spec)
             }
-            add("/bin/sh"); add("-lc"); add(profile.command.ifBlank { "id; uname -a; cat /etc/os-release" })
+            // Empty command = interactive shell kept alive on the guest's stdin.
+            add("/bin/sh")
+            if (profile.command.isBlank()) {
+                add("-i")
+            } else {
+                add("-lc"); add(profile.command)
+            }
         }
 
         val pb = ProcessBuilder(argv).directory(File(ctx.rootfsPath))

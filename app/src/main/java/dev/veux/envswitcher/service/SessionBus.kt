@@ -34,6 +34,17 @@ object SessionBus {
 
     fun update(block: (SessionState) -> SessionState) = _state.update(block)
 
+    @Volatile
+    private var inputSink: ((String) -> Boolean)? = null
+
+    /** Bound by the service while a guest process is alive; unbound on exit. */
+    fun bindInput(sink: ((String) -> Boolean)?) {
+        inputSink = sink
+    }
+
+    /** Sends one line to the guest's stdin. False when no session is attached. */
+    fun sendInput(line: String): Boolean = inputSink?.invoke(line) ?: false
+
     fun log(line: String) {
         if (line.isEmpty()) return
         _log.update { current ->

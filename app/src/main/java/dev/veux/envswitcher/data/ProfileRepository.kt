@@ -12,6 +12,11 @@ class ProfileRepository(context: Context) {
 
     private val file = File(context.filesDir, "profiles.json")
 
+    private companion object {
+        /** Default command shipped by 0.2.0/0.2.1; replaced with an interactive shell. */
+        const val LEGACY_BUNDLED_COMMAND = "cat /etc/os-release; id; uname -m; ls /"
+    }
+
     fun load(): List<EnvironmentProfile> = runCatching {
         if (!file.isFile) return@runCatching emptyList()
         val arr = JSONArray(file.readText())
@@ -25,7 +30,10 @@ class ProfileRepository(context: Context) {
         file.writeText(arr.toString(2))
     }
 
-    /** Seeds on first run and adds the bundled-environment profile when upgrading from 0.1.0. */
+    /**
+     * Seeds on first run, adds the bundled-environment profile when upgrading from 0.1.0, and
+     * converts the old one-shot command into an interactive shell (0.2.x ran a command and exited).
+     */
     fun ensureSeeded(): List<EnvironmentProfile> {
         val existing = load()
         if (existing.isEmpty()) {
@@ -33,10 +41,22 @@ class ProfileRepository(context: Context) {
             save(seeded)
             return seeded
         }
-        if (existing.none { it.rootfsPath.endsWith("/envs/alpine") }) {
-            val updated = existing + bundledAlpine()
-            save(updated)
-            return updated
+        var changed = false
+        val normalised = existing.map { profile ->
+            if (profile.rootfsPath.endsWith("/envs/alpine") && profile.command.trim() == LEGACY_BUNDLED_COMMAND) {
+                changed = true
+                profile.copy(command = "")
+            } else {
+                profile
+            }
+        }.toMutableList()
+        if (normalised.none { it.rootfsPath.endsWith("/envs/alpine") }) {
+            normalised += bundledAlpine()
+            changed = true
+        }
+        if (changed) {
+            save(normalised)
+            return normalised
         }
         return existing
     }
@@ -52,9 +72,10 @@ class ProfileRepository(context: Context) {
         runtime = RuntimeKind.PROOT_ROOTLESS,
         renderer = Renderer.SWIFTSHADER,
         displayBridge = DisplayBridge.LOG_ONLY,
-        command = "cat /etc/os-release; id; uname -m; ls /",
+        command = "",
         notes = "rootfs и proot поставляются внутри APK: распаковываются при первом запуске, " +
-            "интернет и adb не нужны. Работает под UID приложения, без root.",
+            "интернет и adb не нужны. Пустая команда = интерактивный shell: введите команду " +
+            "в поле внизу экрана сессии. Работает под UID приложения, без root.",
     )
 
     fun defaults(): List<EnvironmentProfile> = listOf(
