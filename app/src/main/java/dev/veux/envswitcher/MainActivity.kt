@@ -43,11 +43,12 @@ private fun AppRoot(vm: ManagerViewModel = viewModel()) {
     val session by vm.session.collectAsStateWithLifecycle()
     val log by vm.log.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
+    val rootfsRevision by vm.rootfsRevision.collectAsStateWithLifecycle()
 
     var screen by remember { mutableStateOf(Screen.LIST) }
     var editing by remember { mutableStateOf<EnvironmentProfile?>(null) }
 
-    val inspections = remember(profiles) { profiles.associate { it.id to vm.inspection(it) } }
+    val inspections = remember(profiles, rootfsRevision) { profiles.associate { it.id to vm.inspection(it) } }
 
     val context = LocalContext.current
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}

@@ -159,9 +159,15 @@ object ImageInspector {
 
     private fun inspectLinux(rootfs: File, profile: EnvironmentProfile): List<Check> {
         val out = mutableListOf<Check>()
+        // Alpine's /bin/sh is an absolute symlink to /bin/busybox: it only resolves inside
+        // the guest, so a plain exists() check would reject a perfectly good rootfs.
         val sh = File(rootfs, "bin/sh")
-        if (!sh.exists() && !File(rootfs, "usr/bin/sh").exists()) {
-            out += Check(Level.BLOCKER, "linux.no_shell", "No /bin/sh in rootfs: not a Linux userland")
+        val usrSh = File(rootfs, "usr/bin/sh")
+        val hasShell = sh.exists() || usrSh.exists() || File(rootfs, "bin/busybox").isFile ||
+            runCatching { java.nio.file.Files.isSymbolicLink(sh.toPath()) }.getOrDefault(false) ||
+            runCatching { java.nio.file.Files.isSymbolicLink(usrSh.toPath()) }.getOrDefault(false)
+        if (!hasShell) {
+            out += Check(Level.BLOCKER, "linux.no_shell", "No /bin/sh or /bin/busybox in rootfs: not a Linux userland")
         }
         if (!File(rootfs, "etc/os-release").isFile && !File(rootfs, "etc/alpine-release").isFile) {
             out += Check(Level.WARN, "linux.no_osrelease", "No /etc/os-release: cannot verify guest distribution")

@@ -104,6 +104,7 @@ app/src/main/java/dev/veux/envswitcher/
 ├── core/ImageInspector.kt          # правила совместимости → OK / WARN / BLOCKER
 ├── core/RootShell.kt               # su -c с таймаутом и честным exit-кодом
 ├── core/Paths.kt                   # ${FILES}, стейджинг скриптов, shell-quoting
+├── core/RootfsProvisioner.kt       # распаковка встроенного Alpine rootfs (без сети и adb)
 ├── runtime/EnvironmentRuntime.kt   # интерфейс runtime + RuntimeHandle
 ├── runtime/ProotRuntime.kt         # PROOT_ROOTLESS
 ├── runtime/LxcRuntime.kt           # LXC_ROOT (через guest-init.sh)
@@ -161,9 +162,49 @@ chmod +x scripts/probe-host.sh
 Это и есть «честный» контракт: приложение отказывается стартовать заведомо нерабочую комбинацию
 и объясняет, какое именно ABI-условие нарушено.
 
-### 3.5. Проверка rootless-запуска end-to-end (Linux rootfs)
+### 3.5. Встроенное окружение (v0.2.0) — работает сразу после установки
 
-Подготовка rootfs (подробно — `docs/IMAGE-PREP.md`):
+Начиная с 0.2.0 готовое окружение **лежит внутри APK**: ничего скачивать, распаковывать и
+заливать через adb не нужно.
+
+| Компонент | Что это | Размер |
+|---|---|---|
+| `assets/rootfs/alpine-minirootfs.bin` | Alpine 3.20.9 arm64 minirootfs (gzip) | 3.9 МБ |
+| `jniLibs/arm64-v8a/libproot.so` | proot 5.1.107.102 (Termux build, `PT_INTERP=/system/bin/linker64`) | 260 КБ |
+| `libproot_loader.so` | tracee-side loader proot'а (стат. ELF), путь в `PROOT_LOADER` | 18 КБ |
+| `libtalloc.so`, `libandroid-shmem.so` | DT_NEEDED для proot (`libtalloc.so.2` создаётся в `files/libexec` при старте) | 48 КБ |
+
+`RootfsProvisioner` при первом запуске приложения распаковывает rootfs в `${FILES}/envs/alpine`
+через `/system/bin/tar`, проверяет `bin/busybox`, пишет маркер `.envswitcher-provisioned` и
+пересчитывает preflight. Профиль «Alpine 3.20 (встроенный, без root)» после этого Launchable.
+
+Проверка:
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk   # или скачать APK из release
+adb shell run-as dev.veux.envswitcher ls files/envs/alpine/bin/busybox
+adb shell run-as dev.veux.envswitcher cat files/envs/alpine/.envswitcher-provisioned
+# → source=alpine-minirootfs-3.20.9-aarch64.tar.gz / container=gzip
+```
+
+Два ограничения платформы, из-за которых бандл устроен именно так (проверено сборкой):
+
+1. **AGP пакует только `*.so`** — файл `libtalloc.so.2` из APK молча исчезает, поэтому он едет как
+   `libtalloc.so`, а нужное SONAME-имя создаётся копией в `files/libexec`;
+2. **aapt2 разжимает `*.tar.gz`-ассеты** и убирает `.gz` (получался 9.1 МБ tar) — поэтому rootfs
+   хранится как `.bin`, а контейнер определяется по magic `1f 8b` во время распаковки.
+
+Запуск: Launch → в консоли `[proot] …`, затем `NAME="Alpine Linux"`, `VERSION_ID=3.20.9`,
+`id` (fake-root `-0`), `uname -m` → `aarch64`. Выход — «назад»/кнопка/уведомление → возврат в
+менеджер, профиль снова Launchable.
+
+Что означает «без root здесь нет GPU»: proot-гость — это musl-arm64, а `libEGL_adreno.so`
+собран под bionic, поэтому `HOST_GLES` для `LINUX_ROOTFS` блокируется preflight'ом (см. §5).
+Встроенный профиль использует `SWIFTSHADER`.
+
+### 3.5-бис (legacy). Ручная заливка rootfs через adb
+
+Остаётся как альтернатива и как единственный путь для своего дистрибутива:
 
 ```bash
 # 1) Alpine arm64 minirootfs
@@ -270,4 +311,5 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
    MVP доходит до монтирований и запуска `servicemanager`. Это самый большой оставшийся кусок.
 3. **Ввод** (touch/key injection в гостя) — не реализован, экран сессии принимает только выход.
 4. **Аудио** — отсутствует: конфликт с AudioFlinger хоста решается только проксированием HAL.
-5. `proot`-бинарник не входит в репозиторий; путь сборки описан в `docs/IMAGE-PREP.md §2`.
+5. `proot` теперь **входит** в APK (как native libs, см. §3.5), но Android-гость по-прежнему
+   требует root: встроен только rootless-путь. Лицензии и источники — `THIRD-PARTY-NOTICES.md`.

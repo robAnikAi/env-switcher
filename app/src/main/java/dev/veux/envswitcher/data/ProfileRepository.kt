@@ -25,16 +25,40 @@ class ProfileRepository(context: Context) {
         file.writeText(arr.toString(2))
     }
 
-    /** Seeds profiles on first run. Paths use ${FILES} so the app dir is portable. */
+    /** Seeds on first run and adds the bundled-environment profile when upgrading from 0.1.0. */
     fun ensureSeeded(): List<EnvironmentProfile> {
         val existing = load()
-        if (existing.isNotEmpty()) return existing
-        val seeded = defaults()
-        save(seeded)
-        return seeded
+        if (existing.isEmpty()) {
+            val seeded = defaults()
+            save(seeded)
+            return seeded
+        }
+        if (existing.none { it.rootfsPath.endsWith("/envs/alpine") }) {
+            val updated = existing + bundledAlpine()
+            save(updated)
+            return updated
+        }
+        return existing
     }
 
+    /**
+     * The environment that works with zero preparation: the Alpine rootfs is unpacked from
+     * the APK by RootfsProvisioner, proot is bundled as native libs.
+     */
+    fun bundledAlpine(): EnvironmentProfile = EnvironmentProfile(
+        name = "Alpine 3.20 (встроенный, без root)",
+        rootfsPath = "\${FILES}/envs/alpine",
+        guestFamily = GuestFamily.LINUX_ROOTFS,
+        runtime = RuntimeKind.PROOT_ROOTLESS,
+        renderer = Renderer.SWIFTSHADER,
+        displayBridge = DisplayBridge.LOG_ONLY,
+        command = "cat /etc/os-release; id; uname -m; ls /",
+        notes = "rootfs и proot поставляются внутри APK: распаковываются при первом запуске, " +
+            "интернет и adb не нужны. Работает под UID приложения, без root.",
+    )
+
     fun defaults(): List<EnvironmentProfile> = listOf(
+        bundledAlpine(),
         EnvironmentProfile(
             name = "AOSP 13 GSI (root, LXC)",
             rootfsPath = "/data/local/tmp/envswitcher/gsi-aosp13",
@@ -43,18 +67,8 @@ class ProfileRepository(context: Context) {
             renderer = Renderer.HOST_GLES,
             displayBridge = DisplayBridge.LOG_ONLY,
             command = "/system/bin/servicemanager",
-            notes = "Stage-1 boot only. Push an exploded SDK-33 GSI here (see docs/IMAGE-PREP.md).",
-        ),
-        EnvironmentProfile(
-            name = "Ubuntu 24.04 arm64 (proot, no root)",
-            rootfsPath = "\${FILES}/envs/ubuntu",
-            guestFamily = GuestFamily.LINUX_ROOTFS,
-            runtime = RuntimeKind.PROOT_ROOTLESS,
-            renderer = Renderer.SWIFTSHADER,
-            displayBridge = DisplayBridge.LOG_ONLY,
-            command = "id; uname -a; cat /etc/os-release",
-            notes = "Runs unprivileged: demonstrates the full launch/stop/exit cycle on a non-rooted device. " +
-                "No Adreno acceleration here - host EGL is bionic-only (see docs/ARCHITECTURE.md §5).",
+            notes = "Нужен root и распакованный SDK-33 GSI (docs/IMAGE-PREP.md §1). " +
+                "Это единственный путь к Android-гостю: proot не умеет binderfs.",
         ),
     )
 
