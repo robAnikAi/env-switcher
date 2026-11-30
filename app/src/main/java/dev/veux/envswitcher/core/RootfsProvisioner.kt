@@ -21,7 +21,7 @@ class RootfsProvisioner(private val context: Context) {
         if (busybox.isFile && marker.isFile) return Result(target, false)
 
         target.mkdirs()
-        val archive = File(context.cacheDir, "alpine-minirootfs.tar.gz")
+        val archive = File(context.cacheDir, "alpine-minirootfs.bin")
         context.assets.open(ASSET_ROOTFS).use { input ->
             archive.outputStream().use { out -> input.copyTo(out) }
         }
@@ -32,7 +32,7 @@ class RootfsProvisioner(private val context: Context) {
         }
         // aapt2 decompresses and renames ".tar.gz" assets, so the bundle is stored as
         // ".bin" and its real container format is detected here instead of assumed.
-        val gzipped = isGzip(archive)
+        val gzipped = looksGzipped(archive)
         val process = ProcessBuilder(
             tar.absolutePath,
             if (gzipped) "-xzf" else "-xf",
@@ -59,18 +59,18 @@ class RootfsProvisioner(private val context: Context) {
         return Result(target, true)
     }
 
-    private fun isGzip(file: File): Boolean = runCatching {
-        file.inputStream().use { stream ->
-            val magic = ByteArray(2)
-            stream.read(magic) == 2 && magic[0] == 0x1f.toByte() && magic[1] == 0x8b.toByte()
-        }
-    }.getOrDefault(false)
-
     companion object {
         private const val ASSET_ROOTFS = "rootfs/alpine-minirootfs.bin"
         private const val ASSET_SHA256 =
             "7e8b4adbf33b1363b90b50e614bbe7bf3d2c8863f9f1718cbc65a883b27c2f43"
 
         fun alpineDir(context: Context): File = File(Paths.envRoot(context), "alpine")
+
+        internal fun looksGzipped(file: File): Boolean = runCatching {
+            file.inputStream().use { stream ->
+                val magic = ByteArray(2)
+                stream.read(magic) == 2 && magic[0] == 0x1f.toByte() && magic[1] == 0x8b.toByte()
+            }
+        }.getOrDefault(false)
     }
 }

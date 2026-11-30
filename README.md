@@ -123,6 +123,7 @@ docs/ARCHITECTURE.md  docs/IMAGE-PREP.md  docs/TESTING.md  docs/RISKS.md
 export JAVA_HOME=/path/to/jdk17
 export ANDROID_HOME=/path/to/android-sdk        # platforms;android-34, build-tools;34.0.0
 ./gradlew assembleDebug                          # или: gradle assembleDebug
+./gradlew testDebugUnitTest                      # 15 JVM-тестов: пути, preflight-правила, целостность бандла
 # APK: app/build/outputs/apk/debug/app-debug.apk
 ```
 
@@ -232,6 +233,27 @@ adb shell run-as dev.veux.envswitcher ls files/envs/alpine/etc/os-release
 ```bash
 adb shell run-as dev.veux.envswitcher ls files/logs
 adb shell run-as dev.veux.envswitcher cat files/logs/<profileId>.log
+```
+
+### 3.5-тер. Что было сломано в 0.2.0 и как это закрыто тестами
+
+В 0.2.0 профили в UI показывали `${FILES}/envs/alpine`, и blocker был тот же: preflight вызывал
+`File(profile.rootfsPath)` **до** подстановки плейсхолдера, поэтому даже успешно распакованный
+rootfs выглядел отсутствующим и Launch оставалась недоступной. Разрешение путей жило только
+внутри сервиса, т.е. проверялось не то, что запускается.
+
+Исправлено архитектурно, а не заплаткой:
+
+- `ImageInspector.inspect(profile, host, resolvePath)` — резолвер обязателен, забыть его нельзя
+  (компилятор не даст);
+- `Paths.expand()` вынесен в чистую функцию и покрыт тестами;
+- в UI добавлен баннер состояния встроенного rootfs с текстом ошибки и кнопкой «Повторить
+  распаковку» — раньше сбой распаковки был виден только через adb;
+- регрессионный тест `raw placeholder without resolution is blocked` фиксирует именно эту ошибку.
+
+```bash
+./gradlew testDebugUnitTest
+# PathsTest 4, ImageInspectorTest 7, BundleFormatTest 4 — 15/15 passed
 ```
 
 ### 3.6. Проверка Android-гостя (нужен root)

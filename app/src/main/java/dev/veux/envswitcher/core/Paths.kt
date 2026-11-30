@@ -6,9 +6,20 @@ import java.io.File
 /** Path helpers. `${FILES}` / `${EXTERNAL}` are expanded from the profile JSON. */
 object Paths {
 
-    fun resolve(context: Context, raw: String): String = raw
-        .replace("\${FILES}", context.filesDir.absolutePath)
-        .replace("\${EXTERNAL}", (context.getExternalFilesDir(null) ?: context.filesDir).absolutePath)
+    /**
+     * Pure form, so it can be unit-tested without an Android Context. This is the single
+     * place where placeholders become real paths: every consumer (preflight, runtime, UI)
+     * must go through it, otherwise a profile looks "missing" even though it exists.
+     */
+    fun expand(raw: String, filesDir: String, externalDir: String): String = raw
+        .replace("\${FILES}", filesDir)
+        .replace("\${EXTERNAL}", externalDir)
+
+    fun resolve(context: Context, raw: String): String = expand(
+        raw,
+        context.filesDir.absolutePath,
+        (context.getExternalFilesDir(null) ?: context.filesDir).absolutePath,
+    )
 
     fun envRoot(context: Context): File = File(context.filesDir, "envs").also { it.mkdirs() }
 

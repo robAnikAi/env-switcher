@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dev.veux.envswitcher.core.HostFacts
 import dev.veux.envswitcher.core.ImageInspector
 import dev.veux.envswitcher.core.InspectionReport
+import dev.veux.envswitcher.core.Paths
 import dev.veux.envswitcher.core.RootfsProvisioner
 import dev.veux.envswitcher.data.EnvironmentProfile
 import dev.veux.envswitcher.data.ProfileRepository
@@ -18,10 +19,23 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+
+enum class SetupStatus { PENDING, READY, FAILED }
+
+data class SetupState(
+    val status: SetupStatus = SetupStatus.PENDING,
+    val detail: String = "",
+)
 
 class ManagerViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val app: Application = application
     private val repo = ProfileRepository(application)
+
+    private val filesDirPath: String = application.filesDir.absolutePath
+    private val externalDirPath: String =
+        (application.getExternalFilesDir(null) ?: application.filesDir).absolutePath
 
     val host: HostFacts = HostFacts.probe()
 
@@ -35,6 +49,9 @@ class ManagerViewModel(application: Application) : AndroidViewModel(application)
     private val _rootfsRevision = MutableStateFlow(0)
     val rootfsRevision: StateFlow<Int> = _rootfsRevision.asStateFlow()
 
+    private val _setup = MutableStateFlow(SetupState())
+    val setup: StateFlow<SetupState> = _setup.asStateFlow()
+
     val session: StateFlow<SessionState> = SessionBus.state
     val log: StateFlow<List<String>> = SessionBus.log
 
@@ -45,25 +62,41 @@ class ManagerViewModel(application: Application) : AndroidViewModel(application)
         provisionBundledRootfs()
     }
 
-    /** Unpacks the bundled Alpine rootfs on first launch. No network, no adb, no root. */
-    private fun provisionBundledRootfs() {
+    /** Single entry point for turning a stored profile path into a real one. */
+    fun resolvePath(raw: String): String = Paths.expand(raw, filesDirPath, externalDirPath)
+
+    /** True when the bundled environment has not been unpacked yet. */
+    fun isBundledRootfsMissing(): Boolean =
+        !File(RootfsProvisioner.alpineDir(app), "bin/busybox").isFile
+
+    /** Unpacks the bundled Alpine rootfs. No network, no adb, no root. */
+    fun provisionBundledRootfs() {
+        _setup.value = SetupState(SetupStatus.PENDING, "распаковка встроенного Alpine…")
         viewModelScope.launch {
             val outcome = withContext(Dispatchers.IO) {
-                runCatching { RootfsProvisioner(getApplication()).ensureAlpine() }
+                runCatching { RootfsProvisioner(app).ensureAlpine() }
             }
             outcome.onSuccess { result ->
+                val message = (if (result.freshlyInstalled) "распакован в " else "готов: ") +
+                    result.rootfs.absolutePath
+                _setup.value = SetupState(SetupStatus.READY, message)
                 if (result.freshlyInstalled) {
                     SessionBus.log("[setup] Alpine rootfs unpacked to ${result.rootfs.absolutePath}")
                 }
                 _rootfsRevision.value += 1
                 _profiles.value = repo.load()
             }.onFailure { failure ->
-                _error.value = "Не удалось распаковать встроенный rootfs: ${failure.message}"
+                _setup.value = SetupState(
+                    SetupStatus.FAILED,
+                    failure.message ?: failure::class.java.simpleName,
+                )
+                _error.value = "Не удалось распаковать встроенный rootfs:\n${failure.message}"
             }
         }
     }
 
-    fun inspection(profile: EnvironmentProfile): InspectionReport = ImageInspector.inspect(profile, host)
+    fun inspection(profile: EnvironmentProfile): InspectionReport =
+        ImageInspector.inspect(profile, host, ::resolvePath)
 
     fun save(profile: EnvironmentProfile) {
         _profiles.value = repo.upsert(
@@ -88,11 +121,11 @@ class ManagerViewModel(application: Application) : AndroidViewModel(application)
         }
         _error.value = null
         SessionBus.reset()
-        EnvironmentService.start(getApplication(), profile.id)
+        EnvironmentService.start(app, profile.id)
         return true
     }
 
-    fun stop() = EnvironmentService.stop(getApplication())
+    fun stop() = EnvironmentService.stop(app)
 
     fun dismissError() {
         _error.value = null

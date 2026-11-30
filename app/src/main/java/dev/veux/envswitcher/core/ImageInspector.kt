@@ -31,8 +31,18 @@ data class InspectionReport(val checks: List<Check>) {
  */
 object ImageInspector {
 
-    fun inspect(profile: EnvironmentProfile, host: HostFacts): InspectionReport {
-        val rootfs = File(profile.rootfsPath)
+    /**
+     * @param resolvePath required on purpose: profiles store `${FILES}`-style placeholders, and
+     *   inspecting the raw string made perfectly provisioned rootfs directories look missing.
+     *   Making the resolver mandatory means no call site can forget it.
+     */
+    fun inspect(
+        profile: EnvironmentProfile,
+        host: HostFacts,
+        resolvePath: (String) -> String,
+    ): InspectionReport {
+        val resolvedPath = resolvePath(profile.rootfsPath)
+        val rootfs = File(resolvedPath)
         val checks = mutableListOf<Check>()
 
         // ---- host capability context (informational, applies to every profile) ----
@@ -54,12 +64,12 @@ object ImageInspector {
         }
 
         // ---- path ----
-        if (profile.rootfsPath.isBlank() || !rootfs.isDirectory) {
-            checks += Check(Level.BLOCKER, "rootfs.missing", "rootfs directory does not exist: ${profile.rootfsPath}")
+        if (resolvedPath.isBlank() || !rootfs.isDirectory) {
+            checks += Check(Level.BLOCKER, "rootfs.missing", "rootfs directory does not exist: $resolvedPath")
             return InspectionReport(checks)
         }
         if (!rootfs.canRead()) {
-            checks += Check(Level.BLOCKER, "rootfs.unreadable", "rootfs is not readable by this app: ${profile.rootfsPath}")
+            checks += Check(Level.BLOCKER, "rootfs.unreadable", "rootfs is not readable by this app: $resolvedPath")
         }
 
         // ---- runtime vs. privilege ----

@@ -44,11 +44,13 @@ private fun AppRoot(vm: ManagerViewModel = viewModel()) {
     val log by vm.log.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val rootfsRevision by vm.rootfsRevision.collectAsStateWithLifecycle()
+    val setup by vm.setup.collectAsStateWithLifecycle()
 
     var screen by remember { mutableStateOf(Screen.LIST) }
     var editing by remember { mutableStateOf<EnvironmentProfile?>(null) }
 
     val inspections = remember(profiles, rootfsRevision) { profiles.associate { it.id to vm.inspection(it) } }
+    val resolvedPaths = remember(profiles) { profiles.associate { it.id to vm.resolvePath(it.rootfsPath) } }
 
     val context = LocalContext.current
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -67,7 +69,10 @@ private fun AppRoot(vm: ManagerViewModel = viewModel()) {
             profiles = profiles,
             inspections = inspections,
             session = session,
+            setup = setup,
+            resolvedPaths = resolvedPaths,
             error = error,
+            onRetrySetup = vm::provisionBundledRootfs,
             onDismissError = vm::dismissError,
             onLaunch = { profile ->
                 if (vm.launch(profile)) screen = Screen.SESSION

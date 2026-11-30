@@ -32,6 +32,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.veux.envswitcher.SetupState
+import dev.veux.envswitcher.SetupStatus
 import dev.veux.envswitcher.core.HostFacts
 import dev.veux.envswitcher.core.InspectionReport
 import dev.veux.envswitcher.data.EnvironmentProfile
@@ -44,7 +46,10 @@ fun ProfileListScreen(
     profiles: List<EnvironmentProfile>,
     inspections: Map<String, InspectionReport>,
     session: SessionState,
+    setup: SetupState,
+    resolvedPaths: Map<String, String>,
     error: String?,
+    onRetrySetup: () -> Unit,
     onDismissError: () -> Unit,
     onLaunch: (EnvironmentProfile) -> Unit,
     onEdit: (EnvironmentProfile) -> Unit,
@@ -68,6 +73,7 @@ fun ProfileListScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item { HostCard(host) }
+            item { SetupBanner(setup, onRetrySetup) }
 
             if (session.status != SessionState.Status.IDLE) {
                 item {
@@ -105,6 +111,7 @@ fun ProfileListScreen(
             items(profiles, key = { it.id }) { profile ->
                 ProfileCard(
                     profile = profile,
+                    resolvedPath = resolvedPaths[profile.id] ?: profile.rootfsPath,
                     report = inspections[profile.id],
                     onLaunch = { onLaunch(profile) },
                     onEdit = { onEdit(profile) },
@@ -121,6 +128,37 @@ fun ProfileListScreen(
             title = { Text("Not launchable") },
             text = { Text(error, style = MaterialTheme.typography.bodySmall) },
         )
+    }
+}
+
+/**
+ * Shows what happened to the bundled rootfs. Without this the only signal was a blocker on
+ * the card, which is how a path-resolution bug stayed invisible in 0.2.0.
+ */
+@Composable
+private fun SetupBanner(setup: SetupState, onRetry: () -> Unit) {
+    val (title, colour) = when (setup.status) {
+        SetupStatus.READY -> "Встроенный rootfs: готов" to MaterialTheme.colorScheme.secondary
+        SetupStatus.PENDING -> "Встроенный rootfs: распаковываю…" to MaterialTheme.colorScheme.tertiary
+        SetupStatus.FAILED -> "Встроенный rootfs: ошибка" to MaterialTheme.colorScheme.error
+    }
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Column(Modifier.padding(10.dp)) {
+            Text(title, style = MaterialTheme.typography.labelMedium, color = colour)
+            if (setup.detail.isNotBlank()) {
+                Text(
+                    setup.detail,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (setup.status == SetupStatus.FAILED) {
+                Spacer(Modifier.height(4.dp))
+                OutlinedButton(onClick = onRetry) { Text("Повторить распаковку") }
+            }
+        }
     }
 }
 
@@ -142,6 +180,7 @@ private fun HostCard(host: HostFacts) {
 @Composable
 private fun ProfileCard(
     profile: EnvironmentProfile,
+    resolvedPath: String,
     report: InspectionReport?,
     onLaunch: () -> Unit,
     onEdit: () -> Unit,
@@ -152,7 +191,7 @@ private fun ProfileCard(
             Text(profile.name, style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(2.dp))
             Text(
-                profile.rootfsPath,
+                resolvedPath,
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
                 maxLines = 2,

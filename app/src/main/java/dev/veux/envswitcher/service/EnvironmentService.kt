@@ -122,7 +122,7 @@ class EnvironmentService : Service() {
         }
 
         val host = HostFacts.probe()
-        val report = ImageInspector.inspect(profile, host)
+        val report = ImageInspector.inspect(profile, host) { Paths.resolve(this@EnvironmentService, it) }
         report.checks.filter { it.level != dev.veux.envswitcher.core.Level.OK }
             .forEach { SessionBus.log("[check:${it.level}] ${it.code}: ${it.message}") }
         if (!report.canLaunch) {
