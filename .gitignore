@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+.DS_Store
+# guest images / rootfs are never committed
+guest-images/
+*.img
+# release asset, uploaded to GitHub Releases, not tracked in git
+artifacts/
